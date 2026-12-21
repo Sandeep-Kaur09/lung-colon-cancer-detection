@@ -44,7 +44,7 @@ The training script expects exactly 3 class folders, matching the project config
 
 ```bash
 pip install -r requirements.txt
-python train.py --data data
+python main.py
 python evaluate.py --data data/test --model models/cancer_classifier.keras
 python predict.py --image sample.jpg --model models/cancer_classifier.keras
 python -m pytest -q
