@@ -1,7 +1,7 @@
 from pathlib import Path
 import numpy as np
 from PIL import Image
-IMAGE_SIZE=(224,224)
+from src.config import IMAGE_SIZE
 def load_image(path,size=IMAGE_SIZE):
     image=Image.open(path).convert('RGB').resize(size)
     return np.asarray(image,dtype=np.float32)/255.0
