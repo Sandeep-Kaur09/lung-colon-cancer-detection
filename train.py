@@ -1,60 +1,66 @@
+"""Train the Lung and Colon ResNet50 models.
+
+Defaults are Sandeep Kaur's project settings: 224x224 images, batch size
+32, 10 epochs, Adam learning rate 0.001, and 3 classes.
+"""
+
 import argparse
-import json
 from pathlib import Path
 
-from src.config import BATCH_SIZE, EPOCHS, IMAGE_SIZE, LEARNING_RATE, NUM_CLASSES
+from src.config import BATCH_SIZE, DATASETS, EPOCHS
 from src.model import build_model
-from src.preprocessing import discover_classes
+from src.preprocessing import load_data
+
+
+def train_model(name, train_data, val_data, epochs=EPOCHS, output_dir="."):
+    """Train one model, save it as ``<name>_cancer_model.keras``, and return it."""
+    model = build_model()
+    print(f"\nTraining {name} Cancer Detection Model")
+    history = model.fit(train_data, validation_data=val_data, epochs=epochs)
+
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    model_path = output_dir / f"{name.lower()}_cancer_model.keras"
+    model.save(model_path)
+    print(f"Saved model to {model_path}")
+    return model, history
+
+
+def train_dataset(name, paths, epochs=EPOCHS, batch_size=BATCH_SIZE, output_dir="."):
+    """Load one dataset, train its model, and return model, history, and test data."""
+    print(f"\nStarting {name} Cancer Detection")
+    train_data, val_data, test_data = load_data(
+        paths["train"], paths["test"], batch_size=batch_size
+    )
+    model, history = train_model(
+        name, train_data, val_data, epochs=epochs, output_dir=output_dir
+    )
+    return model, history, test_data
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--data", default="data")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--dataset",
+        choices=[*DATASETS, "all"],
+        default="all",
+        help="Train Lung, Colon, or both models (default: all).",
+    )
     parser.add_argument("--epochs", type=int, default=EPOCHS)
     parser.add_argument("--batch-size", type=int, default=BATCH_SIZE)
-    parser.add_argument("--learning-rate", type=float, default=LEARNING_RATE)
+    parser.add_argument("--output-dir", default=".")
     args = parser.parse_args()
 
-    from tensorflow.keras.preprocessing.image import ImageDataGenerator
-
-    classes = discover_classes(Path(args.data) / "train")
-    if len(classes) != NUM_CLASSES:
-        raise ValueError(
-            f"Expected {NUM_CLASSES} class folders, found {len(classes)}: {classes}"
+    selected = DATASETS if args.dataset == "all" else {args.dataset: DATASETS[args.dataset]}
+    for name, paths in selected.items():
+        train_dataset(
+            name,
+            paths,
+            epochs=args.epochs,
+            batch_size=args.batch_size,
+            output_dir=args.output_dir,
         )
-
-    train_generator = ImageDataGenerator(
-        rescale=1 / 255,
-        rotation_range=15,
-        horizontal_flip=True,
-        vertical_flip=True,
-        zoom_range=0.1,
-    )
-    validation_generator = ImageDataGenerator(rescale=1 / 255)
-
-    train_data = train_generator.flow_from_directory(
-        Path(args.data) / "train",
-        target_size=IMAGE_SIZE,
-        batch_size=args.batch_size,
-        classes=classes,
-    )
-    validation_data = validation_generator.flow_from_directory(
-        Path(args.data) / "validation",
-        target_size=IMAGE_SIZE,
-        batch_size=args.batch_size,
-        classes=classes,
-    )
-
-    model = build_model(
-        num_classes=NUM_CLASSES,
-        learning_rate=args.learning_rate,
-    )
-    model.fit(train_data, validation_data=validation_data, epochs=args.epochs)
-
-    Path("models").mkdir(exist_ok=True)
-    model.save("models/cancer_classifier.keras")
-    Path("models/classes.json").write_text(json.dumps(classes, indent=2))
-    print("Saved ResNet50 model for classes:", classes)
+    print("\nCancer Detection Model Training Completed!")
 
 
 if __name__ == "__main__":
