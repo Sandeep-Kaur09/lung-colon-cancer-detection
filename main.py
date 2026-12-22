@@ -1,6 +1,8 @@
 """Lung and Colon Cancer Detection using ResNet50.
 
-Project details provided by Sandeep Kaur:
+Standalone training script provided by Sandeep Kaur.
+
+Project details:
 - Model: ResNet50
 - Framework: TensorFlow / Keras
 - Image size: 224 x 224
@@ -11,66 +13,90 @@ Project details provided by Sandeep Kaur:
 - Reported lung classification accuracy: 96%
 - Reported colon classification accuracy: 93%
 
-Dataset layout:
-    data/train/<class_name>/*.jpg
-    data/validation/<class_name>/*.jpg
-    data/test/<class_name>/*.jpg
+Academic project only - not a medical device or diagnostic tool.
 """
 
-import json
-from pathlib import Path
+import os
 
-from tensorflow.keras import layers, models, optimizers
+import matplotlib.pyplot as plt
+import numpy as np
+import tensorflow as tf
+from sklearn.metrics import classification_report, confusion_matrix
 from tensorflow.keras.applications import ResNet50
 from tensorflow.keras.applications.resnet50 import preprocess_input
+from tensorflow.keras.layers import Dense, Dropout, GlobalAveragePooling2D
+from tensorflow.keras.models import Model
+from tensorflow.keras.optimizers import Adam
 from tensorflow.keras.preprocessing.image import ImageDataGenerator
 
-# Configuration
-IMAGE_SIZE = (224, 224)
+# -------------------------------
+# 1. CONFIGURATION
+# -------------------------------
+
+IMG_SIZE = (224, 224)
 BATCH_SIZE = 32
 EPOCHS = 10
 LEARNING_RATE = 0.001
 NUM_CLASSES = 3
-DATA_DIR = Path("data")
-MODEL_PATH = Path("models/cancer_classifier.keras")
-CLASSES_PATH = Path("models/classes.json")
+
+# Change these paths according to your dataset
+DATASETS = {
+    "Lung": {
+        "train": "Lung/train",
+        "test": "Lung/test",
+    },
+    "Colon": {
+        "train": "Colon/train",
+        "test": "Colon/test",
+    },
+}
+
+# -------------------------------
+# 2. DATA PREPROCESSING
+# -------------------------------
 
 
-def create_data_generators():
+def load_data(train_dir, test_dir):
     train_datagen = ImageDataGenerator(
         preprocessing_function=preprocess_input,
-        rotation_range=15,
+        rotation_range=20,
+        zoom_range=0.2,
         horizontal_flip=True,
-        vertical_flip=True,
-        zoom_range=0.1,
+        validation_split=0.2,
     )
-    validation_datagen = ImageDataGenerator(
-        preprocessing_function=preprocess_input
-    )
+
     test_datagen = ImageDataGenerator(preprocessing_function=preprocess_input)
 
     train_data = train_datagen.flow_from_directory(
-        DATA_DIR / "train",
-        target_size=IMAGE_SIZE,
+        train_dir,
+        target_size=IMG_SIZE,
         batch_size=BATCH_SIZE,
         class_mode="categorical",
+        subset="training",
     )
-    validation_data = validation_datagen.flow_from_directory(
-        DATA_DIR / "validation",
-        target_size=IMAGE_SIZE,
+
+    val_data = train_datagen.flow_from_directory(
+        train_dir,
+        target_size=IMG_SIZE,
         batch_size=BATCH_SIZE,
         class_mode="categorical",
-        classes=list(train_data.class_indices.keys()),
+        subset="validation",
     )
+
     test_data = test_datagen.flow_from_directory(
-        DATA_DIR / "test",
-        target_size=IMAGE_SIZE,
+        test_dir,
+        target_size=IMG_SIZE,
         batch_size=BATCH_SIZE,
         class_mode="categorical",
         shuffle=False,
-        classes=list(train_data.class_indices.keys()),
     )
-    return train_data, validation_data, test_data
+
+    return train_data, val_data, test_data
+
+
+# -------------------------------
+# 3. BUILD RESNET50 MODEL
+# -------------------------------
 
 
 def build_model():
@@ -79,59 +105,122 @@ def build_model():
         include_top=False,
         input_shape=(224, 224, 3),
     )
+
     base_model.trainable = False
 
-    model = models.Sequential(
-        [
-            base_model,
-            layers.GlobalAveragePooling2D(),
-            layers.Dropout(0.3),
-            layers.Dense(NUM_CLASSES, activation="softmax"),
-        ]
-    )
+    x = base_model.output
+    x = GlobalAveragePooling2D()(x)
+    x = Dense(256, activation="relu")(x)
+    x = Dropout(0.5)(x)
+    predictions = Dense(NUM_CLASSES, activation="softmax")(x)
+
+    model = Model(inputs=base_model.input, outputs=predictions)
+
     model.compile(
-        optimizer=optimizers.Adam(learning_rate=LEARNING_RATE),
+        optimizer=Adam(learning_rate=LEARNING_RATE),
         loss="categorical_crossentropy",
         metrics=["accuracy"],
     )
+
     return model
 
 
-def main():
-    train_data, validation_data, test_data = create_data_generators()
+# -------------------------------
+# 4. TRAIN MODEL
+# -------------------------------
 
-    if len(train_data.class_indices) != NUM_CLASSES:
-        raise ValueError(
-            f"Expected {NUM_CLASSES} classes, found "
-            f"{len(train_data.class_indices)}: {train_data.class_indices}"
-        )
 
+def train_model(name, train_data, val_data):
     model = build_model()
-    model.summary()
+
+    print(f"\nTraining {name} Cancer Detection Model")
 
     history = model.fit(
         train_data,
-        validation_data=validation_data,
+        validation_data=val_data,
         epochs=EPOCHS,
     )
 
-    test_loss, test_accuracy = model.evaluate(test_data)
-    print(f"Test loss: {test_loss:.4f}")
-    print(f"Test accuracy: {test_accuracy:.2%}")
+    model.save(f"{name.lower()}_cancer_model.keras")
 
-    MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    model.save(MODEL_PATH)
-    classes = [
-        class_name
-        for class_name, _ in sorted(
-            train_data.class_indices.items(), key=lambda item: item[1]
+    return model, history
+
+
+# -------------------------------
+# 5. EVALUATE MODEL
+# -------------------------------
+
+
+def evaluate_model(model, test_data, name):
+    loss, accuracy = model.evaluate(test_data)
+
+    print(f"\n{name} Test Accuracy: {accuracy * 100:.2f}%")
+    print(f"{name} Test Loss: {loss:.4f}")
+
+    test_data.reset()
+
+    predictions = model.predict(test_data)
+    predicted_classes = np.argmax(predictions, axis=1)
+    true_classes = test_data.classes
+
+    print("\nClassification Report:")
+    print(
+        classification_report(
+            true_classes,
+            predicted_classes,
+            target_names=list(test_data.class_indices.keys()),
         )
-    ]
-    CLASSES_PATH.write_text(json.dumps(classes, indent=2))
-    print(f"Model saved to {MODEL_PATH}")
-    print(f"Classes saved to {CLASSES_PATH}: {classes}")
-    return history
+    )
 
+    print("\nConfusion Matrix:")
+    print(confusion_matrix(true_classes, predicted_classes))
+
+    return accuracy
+
+
+# -------------------------------
+# 6. PLOT TRAINING RESULTS
+# -------------------------------
+
+
+def plot_results(history, name):
+    plt.figure(figsize=(12, 5))
+
+    plt.subplot(1, 2, 1)
+    plt.plot(history.history["accuracy"], label="Training")
+    plt.plot(history.history["val_accuracy"], label="Validation")
+    plt.title(f"{name} Accuracy")
+    plt.xlabel("Epoch")
+    plt.ylabel("Accuracy")
+    plt.legend()
+
+    plt.subplot(1, 2, 2)
+    plt.plot(history.history["loss"], label="Training")
+    plt.plot(history.history["val_loss"], label="Validation")
+    plt.title(f"{name} Loss")
+    plt.xlabel("Epoch")
+    plt.ylabel("Loss")
+    plt.legend()
+
+    plt.tight_layout()
+    plt.show()
+
+
+# -------------------------------
+# 7. RUN BOTH PROJECTS
+# -------------------------------
 
 if __name__ == "__main__":
-    main()
+    for name, paths in DATASETS.items():
+        print(f"\nStarting {name} Cancer Detection")
+
+        train_data, val_data, test_data = load_data(
+            paths["train"],
+            paths["test"],
+        )
+
+        model, history = train_model(name, train_data, val_data)
+        accuracy = evaluate_model(model, test_data, name)
+        plot_results(history, name)
+
+    print("\nBoth Cancer Detection Models Completed!")
