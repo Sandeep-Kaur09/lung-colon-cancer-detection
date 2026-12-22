@@ -1,8 +1,12 @@
 # Lung and Colon Cancer Detection
 
-Academic machine-learning / deep-learning project by **Sandeep Kaur** for classifying lung and colon histopathology images using a **ResNet50** model built with **TensorFlow / Keras**.
+Academic machine-learning / deep-learning project by **Sandeep Kaur** for
+classifying lung and colon histopathology images into **3 classes** using
+**ResNet50 transfer learning** with **TensorFlow / Keras**.
 
-> This is an academic project, not a medical device or diagnostic tool. No medical dataset is included in this private repository; use only a dataset you are licensed to use.
+> This is an academic project, not a medical device or diagnostic tool.
+> No medical dataset is included in this private repository; use only a
+> dataset you are licensed to use.
 
 ## Project details provided by Sandeep Kaur
 
@@ -18,44 +22,106 @@ Academic machine-learning / deep-learning project by **Sandeep Kaur** for classi
 | Lung classification accuracy | 96% |
 | Colon classification accuracy | 93% |
 
-The accuracy figures above are the results reported by Sandeep Kaur for her project runs. They are not presented as clinical performance.
+The accuracy figures are the results reported by Sandeep Kaur for her
+project runs. They are not presented as clinical performance. See
+[RESULTS.md](RESULTS.md) for the results table and method summary.
 
-## What it does
-
-- Loads images from class folders (`train/`, `validation/`, `test/`)
-- Resizes images to 224 × 224 and applies augmentation during training
-- Uses ResNet50 transfer learning with a 3-class softmax output
-- Trains for 10 epochs by default, with batch size 32 and Adam learning rate 0.001
-- Evaluates with a classification report and confusion matrix
-- Predicts the class of a single image
-
-## Dataset layout (bring your own licensed dataset)
+## Architecture
 
 ```text
-data/
+Input image (224 × 224 × 3)
+        │
+ResNet50 preprocessing (preprocess_input)
+        │
+ResNet50 base, ImageNet weights, top removed, frozen
+        │
+Global Average Pooling
+        │
+Dense 256, ReLU
+        │
+Dropout 0.5
+        │
+Dense 3, Softmax
+```
+
+- Optimizer: Adam, learning rate 0.001
+- Loss: categorical cross-entropy
+- Metric: accuracy
+- Separate Lung and Colon models are trained with the same architecture.
+
+## Data pipeline
+
+- Training augmentation: rotation 20°, zoom 0.2, horizontal flip
+- Validation: 20% split from each training folder
+- Test data: no augmentation, unshuffled for evaluation
+- Batch size: 32
+
+Expected dataset layout:
+
+```text
+Lung/
   train/<class_name>/*.jpg
-  validation/<class_name>/*.jpg
+  test/<class_name>/*.jpg
+Colon/
+  train/<class_name>/*.jpg
   test/<class_name>/*.jpg
 ```
 
-The training script expects exactly 3 class folders, matching the project configuration.
+Each dataset must contain exactly 3 class folders.
+
+## Project structure
+
+```text
+lung-colon-cancer-detection/
+├── main.py                 # Sandeep's standalone end-to-end script
+├── train.py                # Modular training entry point
+├── evaluate.py             # Test accuracy, report, confusion matrix
+├── predict.py              # Ranked prediction for one image
+├── RESULTS.md              # Reported results table
+├── requirements.txt
+├── src/
+│   ├── config.py           # Project settings and reported results
+│   ├── preprocessing.py    # Image loading and data generators
+│   ├── model.py            # ResNet50 model builder
+│   └── plots.py            # Accuracy/loss and confusion-matrix plots
+└── tests/
+    ├── test_config.py
+    ├── test_preprocessing.py
+    └── test_plots.py
+```
 
 ## Run
 
 ```bash
 pip install -r requirements.txt
+
+# Sandeep's original end-to-end script: trains and evaluates both models
 python main.py
-python evaluate.py --data data/test --model models/cancer_classifier.keras
-python predict.py --image sample.jpg --model models/cancer_classifier.keras
+
+# Or use the modular entry points
+python train.py --dataset all
+python train.py --dataset Lung
+python evaluate.py --dataset Lung --model lung_cancer_model.keras
+python predict.py --image sample.jpg --model lung_cancer_model.keras --classes classes.json
+
+# Tests
 python -m pytest -q
 ```
 
-Training defaults can be overridden when needed, for example:
+`classes.json` for prediction must list the 3 class names in the same
+order as the model's output layer.
 
-```bash
-python train.py --data data --epochs 10 --batch-size 32 --learning-rate 0.001
-```
+## Evaluation
+
+Each model is evaluated on its test folder with:
+
+- Test accuracy and loss
+- Scikit-learn classification report
+- Confusion matrix
+- Training/validation accuracy and loss plots by epoch
 
 ## Skills shown
 
-Python, TensorFlow/Keras, ResNet50 transfer learning, image preprocessing, model training and evaluation, clean project structure.
+Python, machine learning, deep learning, TensorFlow/Keras, ResNet50
+transfer learning, image preprocessing and augmentation, model training,
+model evaluation, data visualisation, and clean modular project structure.
